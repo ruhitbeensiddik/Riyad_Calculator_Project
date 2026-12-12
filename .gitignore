@@ -18,9 +18,10 @@ output.json
 *.jks
 *.keystore
 
-# OS generated files
+# OS / Office temporary files
 .DS_Store
 Thumbs.db
+~$*
 
 # Log files
 *.log
