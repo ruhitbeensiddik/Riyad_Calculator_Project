@@ -39,6 +39,126 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleDebug
 
+      - name: Write screenshot automation script
+        run: |
+          cat << 'PYEOF' > /tmp/capture_screenshots.py
+          import os
+          import re
+          import subprocess
+          import time
+          import xml.etree.ElementTree as ET
+
+          def adb(*args):
+              return subprocess.check_output(["adb", *args], text=True)
+
+          def adb_run(*args):
+              subprocess.check_call(["adb", *args])
+
+          def hide_keyboard():
+              out = adb("shell", "dumpsys", "input_method")
+              if "mInputShown=true" in out:
+                  adb_run("shell", "input", "keyevent", "4")
+                  time.sleep(0.8)
+
+          def get_ui_nodes():
+              adb_run("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+              adb_run("pull", "/sdcard/ui.xml", "/tmp/ui.xml")
+              tree = ET.parse("/tmp/ui.xml")
+              nodes = {}
+              for node in tree.iter("node"):
+                  rid = node.attrib.get("resource-id", "")
+                  bounds = node.attrib.get("bounds", "")
+                  text = node.attrib.get("text", "")
+                  if rid:
+                      m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+                      if m:
+                          x1, y1, x2, y2 = map(int, m.groups())
+                          nodes[rid] = {
+                              "cx": (x1 + x2) // 2,
+                              "cy": (y1 + y2) // 2,
+                              "text": text,
+                          }
+              return nodes
+
+          def screencap(filename):
+              with open(f"captured_screenshots/{filename}", "wb") as f:
+                  subprocess.check_call(["adb", "exec-out", "screencap", "-p"], stdout=f)
+
+          def launch_fresh():
+              adb_run("shell", "am", "force-stop", "com.ruhit.calculator")
+              time.sleep(0.5)
+              adb_run("shell", "am", "start", "-n", "com.ruhit.calculator/.MainActivity")
+              time.sleep(2.5)
+
+          os.makedirs("captured_screenshots", exist_ok=True)
+          adb_run("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+          adb_run("shell", "svc", "power", "stayon", "true")
+          subprocess.run(["adb", "shell", "wm", "dismiss-keyguard"], check=False)
+
+          # 1. Initial screen
+          launch_fresh()
+          nodes = get_ui_nodes()
+          print("UI nodes:", nodes)
+          screencap("01_initial_screen.png")
+
+          # 2. Addition: 25.5 + 14.5 = 40 (decimals input, whole-number output without .0)
+          et1 = nodes["com.ruhit.calculator:id/etFirstNumber"]
+          et2 = nodes["com.ruhit.calculator:id/etSecondNumber"]
+          adb_run("shell", "input", "tap", str(et1["cx"]), str(et1["cy"]))
+          time.sleep(0.4)
+          adb_run("shell", "input", "text", "25.5")
+          time.sleep(0.4)
+          adb_run("shell", "input", "tap", str(et2["cx"]), str(et2["cy"]))
+          time.sleep(0.4)
+          adb_run("shell", "input", "text", "14.5")
+          time.sleep(0.4)
+          hide_keyboard()
+          btn_add = get_ui_nodes()["com.ruhit.calculator:id/btnAdd"]
+          adb_run("shell", "input", "tap", str(btn_add["cx"]), str(btn_add["cy"]))
+          time.sleep(1.0)
+          nodes_after_add = get_ui_nodes()
+          add_result = nodes_after_add["com.ruhit.calculator:id/tvResult"]["text"]
+          print("Add result text:", add_result)
+          assert add_result == "Result: 40", f"Unexpected add result: {add_result}"
+          screencap("02_addition_result.png")
+
+          # 3. Subtraction: 12.5 - 28 = -15.5 (decimal and negative result)
+          launch_fresh()
+          nodes = get_ui_nodes()
+          et1 = nodes["com.ruhit.calculator:id/etFirstNumber"]
+          et2 = nodes["com.ruhit.calculator:id/etSecondNumber"]
+          adb_run("shell", "input", "tap", str(et1["cx"]), str(et1["cy"]))
+          time.sleep(0.4)
+          adb_run("shell", "input", "text", "12.5")
+          time.sleep(0.4)
+          adb_run("shell", "input", "tap", str(et2["cx"]), str(et2["cy"]))
+          time.sleep(0.4)
+          adb_run("shell", "input", "text", "28")
+          time.sleep(0.4)
+          hide_keyboard()
+          btn_sub = get_ui_nodes()["com.ruhit.calculator:id/btnSubtract"]
+          adb_run("shell", "input", "tap", str(btn_sub["cx"]), str(btn_sub["cy"]))
+          time.sleep(1.0)
+          nodes_after_sub = get_ui_nodes()
+          sub_result = nodes_after_sub["com.ruhit.calculator:id/tvResult"]["text"]
+          print("Subtract result text:", sub_result)
+          assert sub_result == "Result: -15.5", f"Unexpected sub result: {sub_result}"
+          screencap("03_subtraction_result.png")
+
+          # 4. Empty field Toast
+          launch_fresh()
+          btn_add = get_ui_nodes()["com.ruhit.calculator:id/btnAdd"]
+          adb_run("shell", "input", "tap", str(btn_add["cx"]), str(btn_add["cy"]))
+          time.sleep(0.2)
+          screencap("04_empty_field_toast_a.png")
+          time.sleep(0.3)
+          screencap("04_empty_field_toast_b.png")
+          time.sleep(0.3)
+          screencap("04_empty_field_toast_c.png")
+          time.sleep(0.3)
+          screencap("04_empty_field_toast_d.png")
+          PYEOF
+
       - name: Boot Android Emulator and Capture Real Screenshots
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -51,123 +171,7 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            mkdir -p captured_screenshots
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell svc power stayon true
-            adb shell wm dismiss-keyguard || true
-
-            python3 - << 'PYEOF'
-            import subprocess
-            import time
-            import xml.etree.ElementTree as ET
-            import re
-
-            def adb(*args):
-                return subprocess.check_output(["adb", *args], text=True)
-
-            def adb_run(*args):
-                subprocess.check_call(["adb", *args])
-
-            def hide_keyboard():
-                out = adb("shell", "dumpsys", "input_method")
-                if "mInputShown=true" in out:
-                    adb_run("shell", "input", "keyevent", "4")
-                    time.sleep(0.8)
-
-            def get_ui_nodes():
-                adb_run("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-                adb_run("pull", "/sdcard/ui.xml", "/tmp/ui.xml")
-                tree = ET.parse("/tmp/ui.xml")
-                nodes = {}
-                for node in tree.iter("node"):
-                    rid = node.attrib.get("resource-id", "")
-                    bounds = node.attrib.get("bounds", "")
-                    text = node.attrib.get("text", "")
-                    if rid:
-                        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-                        if m:
-                            x1, y1, x2, y2 = map(int, m.groups())
-                            nodes[rid] = {
-                                "cx": (x1 + x2) // 2,
-                                "cy": (y1 + y2) // 2,
-                                "text": text,
-                            }
-                return nodes
-
-            def screencap(filename):
-                with open(f"captured_screenshots/{filename}", "wb") as f:
-                    subprocess.check_call(["adb", "exec-out", "screencap", "-p"], stdout=f)
-
-            def launch_fresh():
-                adb_run("shell", "am", "force-stop", "com.ruhit.calculator")
-                time.sleep(0.5)
-                adb_run("shell", "am", "start", "-n", "com.ruhit.calculator/.MainActivity")
-                time.sleep(2.5)
-
-            # 1. Initial screen
-            launch_fresh()
-            nodes = get_ui_nodes()
-            print("UI nodes:", nodes)
-            screencap("01_initial_screen.png")
-
-            # 2. Addition: 25.5 + 14.5 = 40 (decimals input, whole-number output without .0)
-            et1 = nodes["com.ruhit.calculator:id/etFirstNumber"]
-            et2 = nodes["com.ruhit.calculator:id/etSecondNumber"]
-            btn_add = nodes["com.ruhit.calculator:id/btnAdd"]
-            btn_sub = nodes["com.ruhit.calculator:id/btnSubtract"]
-
-            adb_run("shell", "input", "tap", str(et1["cx"]), str(et1["cy"]))
-            time.sleep(0.4)
-            adb_run("shell", "input", "text", "25.5")
-            time.sleep(0.4)
-            adb_run("shell", "input", "tap", str(et2["cx"]), str(et2["cy"]))
-            time.sleep(0.4)
-            adb_run("shell", "input", "text", "14.5")
-            time.sleep(0.4)
-            hide_keyboard()
-            btn_add = get_ui_nodes()["com.ruhit.calculator:id/btnAdd"]
-            adb_run("shell", "input", "tap", str(btn_add["cx"]), str(btn_add["cy"]))
-            time.sleep(1.0)
-            nodes_after_add = get_ui_nodes()
-            add_result = nodes_after_add["com.ruhit.calculator:id/tvResult"]["text"]
-            print("Add result text:", add_result)
-            assert add_result == "Result: 40", f"Unexpected add result: {add_result}"
-            screencap("02_addition_result.png")
-
-            # 3. Subtraction: 12.5 - 28 = -15.5 (decimal and negative result)
-            launch_fresh()
-            nodes = get_ui_nodes()
-            et1 = nodes["com.ruhit.calculator:id/etFirstNumber"]
-            et2 = nodes["com.ruhit.calculator:id/etSecondNumber"]
-            adb_run("shell", "input", "tap", str(et1["cx"]), str(et1["cy"]))
-            time.sleep(0.4)
-            adb_run("shell", "input", "text", "12.5")
-            time.sleep(0.4)
-            adb_run("shell", "input", "tap", str(et2["cx"]), str(et2["cy"]))
-            time.sleep(0.4)
-            adb_run("shell", "input", "text", "28")
-            time.sleep(0.4)
-            hide_keyboard()
-            btn_sub = get_ui_nodes()["com.ruhit.calculator:id/btnSubtract"]
-            adb_run("shell", "input", "tap", str(btn_sub["cx"]), str(btn_sub["cy"]))
-            time.sleep(1.0)
-            nodes_after_sub = get_ui_nodes()
-            sub_result = nodes_after_sub["com.ruhit.calculator:id/tvResult"]["text"]
-            print("Subtract result text:", sub_result)
-            assert sub_result == "Result: -15.5", f"Unexpected sub result: {sub_result}"
-            screencap("03_subtraction_result.png")
-
-            # 4. Empty field Toast
-            launch_fresh()
-            adb_run("shell", "input", "tap", str(btn_add["cx"]), str(btn_add["cy"]))
-            time.sleep(0.25)
-            screencap("04_empty_field_toast_a.png")
-            time.sleep(0.35)
-            screencap("04_empty_field_toast_b.png")
-            time.sleep(0.35)
-            screencap("04_empty_field_toast_c.png")
-            PYEOF
+          script: python3 /tmp/capture_screenshots.py
 
       - name: Upload captured screenshots
         uses: actions/upload-artifact@v4
