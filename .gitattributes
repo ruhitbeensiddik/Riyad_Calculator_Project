@@ -1,0 +1,8 @@
+# Ensure shell scripts always use LF so gradlew works on Linux/macOS and GitHub Actions
+gradlew text eol=lf
+*.sh text eol=lf
+gradlew.bat text eol=crlf
+*.jar binary
+*.png binary
+*.pdf binary
+*.docx binary

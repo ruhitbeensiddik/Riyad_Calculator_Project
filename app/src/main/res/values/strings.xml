@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Simple Calculator</string>
+    <string name="header_title">Simple Calculator</string>
+    <string name="header_subtitle">Addition &amp; Subtraction • CSE 3607L</string>
+    <string name="label_first_number">First Number</string>
+    <string name="hint_first_number">Enter first number (e.g. 12.5 or -4)</string>
+    <string name="label_second_number">Second Number</string>
+    <string name="hint_second_number">Enter second number (e.g. 3.5 or -2)</string>
+    <string name="btn_add">Add (+)</string>
+    <string name="btn_subtract">Subtract (-)</string>
+    <string name="result_initial">Result: --</string>
+    <string name="result_format">Result: %s</string>
+</resources>
