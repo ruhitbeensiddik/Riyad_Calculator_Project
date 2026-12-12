@@ -6,7 +6,7 @@ on:
 jobs:
   screenshots:
     name: Run App on Emulator and Capture Screenshots
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
@@ -20,7 +20,7 @@ jobs:
 
       - name: Set up Android SDK
         run: |
-          SDKMANAGER=$(command -v sdkmanager || ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | tail -n 1)
+          SDKMANAGER=$(command -v sdkmanager || ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1)
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
@@ -35,9 +35,9 @@ jobs:
       - name: Boot Android Emulator and Capture Real Screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
-          target: default
-          arch: x86_64
+          api-level: 33
+          target: google_apis
+          arch: arm64-v8a
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
@@ -45,6 +45,7 @@ jobs:
             mkdir -p captured_screenshots
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell svc power stayon true
+            adb shell wm dismiss-keyguard || true
 
             python3 - << 'PYEOF'
             import subprocess
